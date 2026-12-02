@@ -1,0 +1,19 @@
+{
+  "name": "stoa-payer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Gasless Stoa agent-service payment on Robinhood Chain via USDG EIP-3009",
+  "type": "module",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node src/pay.mjs",
+    "send": "SEND=1 node src/pay.mjs",
+    "check:secrets": "sh .githooks/pre-commit"
+  },
+  "dependencies": {
+    "dotenv": "^18.0.10",
+    "viem": "^2.58.8"
+  }
+}

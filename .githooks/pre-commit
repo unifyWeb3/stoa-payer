@@ -1,0 +1,13 @@
+#!/bin/sh
+# Reject staged 0x + 64-hex values (possible private keys).
+# PAYMENT.md is exempt because it records the public transaction hash.
+set -eu
+
+files=$(git diff --cached --name-only --diff-filter=ACM | grep -v '^PAYMENT.md$' || true)
+[ -z "$files" ] && exit 0
+
+if git diff --cached -U0 -- $files | grep -E '^\+[^+]' | grep -qE '0x[a-fA-F0-9]{64}'; then
+  echo "pre-commit: blocked a 64-hex value in: $files" >&2
+  echo "pre-commit: possible private key. Use .env; never commit keys." >&2
+  exit 1
+fi
