@@ -65,7 +65,7 @@ The live run prints the payment tx hash and its Blockscout URL:
 https://robinhoodchain.blockscout.com/tx/<hash>
 ```
 
-The real live-run transaction is recorded in [`PAYMENT.md`](PAYMENT.md).
+The real live-run transaction is recorded in [`PAYMENT.md`](PAYMENT.md). The paid service's response is in [`RESULT.md`](RESULT.md).
 
 ## Security
 
@@ -81,4 +81,5 @@ git config core.hooksPath .githooks
 - `src/pay.mjs` — the payer (under 200 lines)
 - `.env.example` — required variables
 - `PAYMENT.md` — live payment record
+- `RESULT.md` — service response from the paid call
 - `.githooks/pre-commit` — secret grep
