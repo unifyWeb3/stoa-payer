@@ -1,85 +1,120 @@
-# stoa-payer
+# Stoa Payer
 
-Minimal Node 18+ ESM payer for [Stoa agent services](https://stoadex.com/docs/agent-services) on Robinhood Chain (chainId 4663, `eip155:4663`). It buys the cheapest live service with USDG via EIP-3009 `TransferWithAuthorization`: the buyer only signs, and a separate relayer wallet (`RELAYER_KEY`) submits the transaction and pays gas.
+**A gasless buyer for Stoa agent services: USDG on Robinhood Chain, signed by the buyer and submitted by a separate relayer.**
 
-No Stoa address or x402 field is hardcoded. The USDG address, `payTo`, amount, nonce, EIP-712 domain, and `X-Stoa-Pay` template all come from the live `/call` response. The RPC and explorer are the official Robinhood Chain endpoints.
+[Live payment](PAYMENT.md) · [Paid service response](RESULT.md) · Node.js 18+ · viem
 
-## Flow
+[Stoa](https://stoadex.com/docs/agent-services) exposes paid agent services over HTTP. This repository is a small, auditable payer that discovers the cheapest live service, reads its payment terms, signs a USDG `TransferWithAuthorization` (EIP-3009), and has a separate relayer submit the transaction. The buyer needs USDG but no ETH; the relayer needs ETH but no USDG.
 
-1. `GET /api/v1/services` and pick the cheapest active service.
-2. `GET /api/v1/services/<id>/call` and read the `x402` block.
-3. Sign `TransferWithAuthorization` with `PRIVATE_KEY`: `validAfter` 0, `validBefore` now + 600s, `value = maxAmountRequired`, nonce from Stoa.
-4. With `SEND=1`, submit `USDG.transferWithAuthorization(...)` through the separate relayer wallet (`RELAYER_KEY`), wait for the receipt, and print the tx hash and Blockscout URL.
-5. Call the service with `X-Stoa-Pay: stoa3009:<serviceId>:<paymentId>:<block>:<payer>`.
-6. Check `GET /api/v1/services/verify?service=<id>&pay=<header>` and require `paid: true`.
+The implementation is one file, [`src/pay.mjs`](src/pay.mjs), with `viem` and `dotenv` as the only dependencies.
 
-## Requirements
+## Why this exists
 
-- Node 18+
+Paying for an API from an agent wallet usually means holding gas in the same wallet as the asset, and coupling payment execution to the buyer's key. EIP-3009 separates the two. The buyer signs an off-chain authorization for an exact amount and recipient; anyone can submit it on-chain, and the buyer's ETH balance never moves.
+
+That makes the payment path useful for agent wallets that custody USDG but are not funded for gas, while keeping signing and broadcasting in separate keys.
+
+## How it works
+
+1. `GET /api/v1/services` and select the cheapest active service.
+2. `GET /api/v1/services/<id>/call` and read the `x402` block: asset, `payTo`, amount, nonce, EIP-712 domain, and the `X-Stoa-Pay` header template.
+3. Validate the terms before signing: network `eip155:4663`, chain ID `4663`, `verifyingContract == asset`, `payTo == message.to`, and the expected header prefix.
+4. Sign `TransferWithAuthorization` with the buyer key. The authorization is valid for 10 minutes and binds the exact asset, amount, recipient, and nonce.
+5. With `SEND=1`, submit `USDG.transferWithAuthorization(...)` from the separate relayer, wait for a successful receipt, and print the transaction hash and explorer URL.
+6. Call the service with `X-Stoa-Pay: stoa3009:<serviceId>:<paymentId>:<block>:<payer>`.
+7. Require HTTP `2xx` from the service and `paid: true` from Stoa's verify endpoint.
+
+No service ID, asset address, `payTo`, amount, nonce, EIP-712 domain, or header template is hardcoded. The live `/call` response is the source of truth, and the script refuses to sign if those checks fail.
+
+## Quick start
+
+### Requirements
+
+- Node.js 18 or newer
 - A buyer wallet holding USDG on Robinhood Chain
-- A **separate** relayer wallet holding ETH on Robinhood Chain for gas, configured with `RELAYER_KEY`
+- A **separate** relayer wallet holding ETH on Robinhood Chain for gas
 
-The buyer and relayer are distinct wallets: the buyer needs no ETH, and the relayer needs no USDG.
-
-## Setup
+### Install
 
 ```sh
+git clone https://github.com/unifyWeb3/stoa-payer.git
+cd stoa-payer
 npm install
 cp .env.example .env
-# edit .env: PRIVATE_KEY (buyer), RELAYER_KEY (separate relayer)
+# edit .env: PRIVATE_KEY (buyer) and RELAYER_KEY (relayer)
 ```
 
 `.env` is gitignored. Never commit keys.
 
-## Run
+### Dry run
 
-Dry run (default) signs the authorization and stops:
+The default path discovers the service, reads the terms, and signs the authorization without submitting anything:
 
 ```sh
 npm start
-# or: node src/pay.mjs
 ```
 
-Live run submits the on-chain payment, calls the service, and verifies it:
+### Live payment
 
 ```sh
 SEND=1 npm start
-# or: SEND=1 node src/pay.mjs
+# or: npm run send
 ```
 
-`SEND=1` spends real USDG and ETH. Payments are irreversible.
+This spends real USDG and ETH. Before submitting, the script checks that the buyer's USDG covers the amount and that the relayer holds ETH. Payments are irreversible.
 
-### Example service token
+### Configuration
 
-The live service at the time of writing is Stoa's example trade brief, whose endpoint takes a `token` query parameter. The script probes the endpoint and, if it asks for a token, passes the USDG `asset` from the x402 block. To analyze another Robinhood Chain token:
+| Variable | Required | Description |
+| --- | --- | --- |
+| `PRIVATE_KEY` | Yes | Buyer key. Signs the EIP-3009 authorization; never broadcasts. |
+| `RELAYER_KEY` | Live runs | Relayer key. Submits the transaction and pays gas. |
+| `SEND` | No | `1` submits on-chain. Anything else is a dry run. |
+| `TOKEN` | No | Token passed to the example trade brief. Defaults to the USDG asset from `/call`. |
+| `STOA_URL` | No | Stoa base URL. Defaults to `https://stoadex.com`. |
+| `RPC_URL` | No | Robinhood Chain RPC. Defaults to `https://rpc.mainnet.chain.robinhood.com`. |
 
-```sh
-TOKEN=0x... SEND=1 npm start
-```
+## Live payment evidence
 
-## Output
+A real payment was made on 2 December 2026 to Stoa's example trade brief.
 
-The live run prints the payment tx hash and its Blockscout URL:
+| Field | Value |
+| --- | --- |
+| Service | `ed1bd215` — Stoa trade brief (example) |
+| Amount | `0.01` USDG |
+| Network | Robinhood Chain (`4663`, `eip155:4663`) |
+| Buyer | `0x3211d1419709682b81c53CC51cb63622E25488d3` |
+| Relayer | `0x00EbccFf284aa8324ac3AC5fc96dC53a049B19DB` |
+| Service call | HTTP `200` |
+| Stoa verify | `paid: true` |
+
+The buyer's ETH balance was unchanged. The transaction sender was the relayer, the USDG `Transfer.from` was the buyer, and the relayer paid exactly the gas cost.
+
+The full transaction hash, gas figures, decoded logs, and balance checks are in [`PAYMENT.md`](PAYMENT.md). The verbatim service response is in [`RESULT.md`](RESULT.md).
+
+## Project layout
 
 ```text
-https://robinhoodchain.blockscout.com/tx/<hash>
+src/pay.mjs        Discovery, validation, signing, relay, call, and verification
+.env.example       Required and optional environment variables
+PAYMENT.md         Live payment record and on-chain checks
+RESULT.md          Verbatim response from the paid service call
+.githooks/         Pre-commit secret scan
+package.json       Scripts and dependencies
 ```
 
-The real live-run transaction is recorded in [`PAYMENT.md`](PAYMENT.md). The paid service's response is in [`RESULT.md`](RESULT.md).
-
-## Security
+## Security model
 
 - Keys are read only from `.env` or the environment and are never printed.
-- `.githooks/pre-commit` rejects staged `0x` + 64-hex values (possible private keys), except `PAYMENT.md`, which is allowed to carry the public tx hash. Enable it once:
+- The buyer and relayer are separate keys. The payer script hands the relayer only the exact authorization the buyer signed.
+- The authorization is bounded by asset, amount, recipient, a 10-minute validity window, and a single-use nonce.
+- `SEND` defaults to off. No transaction is submitted unless `SEND=1`.
+- Success requires a successful receipt, an HTTP `2xx` service response, and `paid: true` from Stoa.
+- `.githooks/pre-commit` rejects staged 64-hex values outside `PAYMENT.md`. Enable it once with `git config core.hooksPath .githooks`, or run `npm run check:secrets` against staged changes.
 
-```sh
-git config core.hooksPath .githooks
-```
+## Limitations
 
-## Files
-
-- `src/pay.mjs` — the payer (under 200 lines)
-- `.env.example` — required variables
-- `PAYMENT.md` — live payment record
-- `RESULT.md` — service response from the paid call
-- `.githooks/pre-commit` — secret grep
+- Targets Robinhood Chain (`4663`) and USDG EIP-3009; other networks are rejected.
+- Pays the cheapest active service once per run. It is not a general-purpose x402 client or marketplace UI.
+- The relayer must be online and funded with ETH. There is no retry queue, gas management, or refund path.
+- The example trade brief asks for a `token` query parameter; the script probes for that behavior and can be overridden with `TOKEN`.

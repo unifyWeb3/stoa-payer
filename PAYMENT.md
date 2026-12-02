@@ -14,7 +14,7 @@ Status: **paid and verified** on Robinhood Chain.
 - Relayer: `0x00EbccFf284aa8324ac3AC5fc96dC53a049B19DB`
 - Amount transferred: `10000` base units (`0.01` USDG, 6 decimals)
 
-Buyer wallet held USDG only and paid no gas; a separate relayer submitted the authorization.
+Buyer wallet paid no gas; a separate relayer submitted the authorization.
 
 ## Transaction
 
