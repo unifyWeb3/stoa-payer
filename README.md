@@ -1,6 +1,6 @@
 # stoa-payer
 
-Minimal Node 18+ ESM payer for [Stoa agent services](https://stoadex.com/docs/agent-services) on Robinhood Chain (chainId 4663, `eip155:4663`). It buys the cheapest live service with USDG via EIP-3009 `TransferWithAuthorization`: the buyer only signs, and a separate relayer submits the transaction and pays gas.
+Minimal Node 18+ ESM payer for [Stoa agent services](https://stoadex.com/docs/agent-services) on Robinhood Chain (chainId 4663, `eip155:4663`). It buys the cheapest live service with USDG via EIP-3009 `TransferWithAuthorization`: the buyer only signs, and a separate relayer wallet (`RELAYER_KEY`) submits the transaction and pays gas.
 
 No Stoa address or x402 field is hardcoded. The USDG address, `payTo`, amount, nonce, EIP-712 domain, and `X-Stoa-Pay` template all come from the live `/call` response. The RPC and explorer are the official Robinhood Chain endpoints.
 
@@ -9,7 +9,7 @@ No Stoa address or x402 field is hardcoded. The USDG address, `payTo`, amount, n
 1. `GET /api/v1/services` and pick the cheapest active service.
 2. `GET /api/v1/services/<id>/call` and read the `x402` block.
 3. Sign `TransferWithAuthorization` with `PRIVATE_KEY`: `validAfter` 0, `validBefore` now + 600s, `value = maxAmountRequired`, nonce from Stoa.
-4. With `SEND=1`, submit `USDG.transferWithAuthorization(...)` through `RELAYER_KEY`, wait for the receipt, and print the tx hash and Blockscout URL.
+4. With `SEND=1`, submit `USDG.transferWithAuthorization(...)` through the separate relayer wallet (`RELAYER_KEY`), wait for the receipt, and print the tx hash and Blockscout URL.
 5. Call the service with `X-Stoa-Pay: stoa3009:<serviceId>:<paymentId>:<block>:<payer>`.
 6. Check `GET /api/v1/services/verify?service=<id>&pay=<header>` and require `paid: true`.
 
@@ -17,14 +17,16 @@ No Stoa address or x402 field is hardcoded. The USDG address, `payTo`, amount, n
 
 - Node 18+
 - A buyer wallet holding USDG on Robinhood Chain
-- A relayer wallet holding ETH on Robinhood Chain for gas
+- A **separate** relayer wallet holding ETH on Robinhood Chain for gas, configured with `RELAYER_KEY`
+
+The buyer and relayer are distinct wallets: the buyer needs no ETH, and the relayer needs no USDG.
 
 ## Setup
 
 ```sh
 npm install
 cp .env.example .env
-# edit .env: PRIVATE_KEY (buyer), RELAYER_KEY (relayer)
+# edit .env: PRIVATE_KEY (buyer), RELAYER_KEY (separate relayer)
 ```
 
 `.env` is gitignored. Never commit keys.
